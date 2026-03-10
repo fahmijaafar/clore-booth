@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CLORE X BROZKEY — Booth 3D</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0a; font-family: 'Space Mono', monospace; color: #fff; overflow: hidden; height: 100vh; }
+  #canvas-container { width: 100vw; height: 100vh; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  #ui {
+    position: absolute; top: 0; left: 0; right: 0;
+    pointer-events: none; padding: 20px 28px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  #brand { pointer-events: none; }
+  #brand h1 {
+    font-family: 'Bebas Neue', sans-serif; font-size: 38px;
+    letter-spacing: 6px; color: #fff;
+    text-shadow: 0 0 20px rgba(200,200,200,0.4);
+  }
+  #brand p { font-size: 9px; letter-spacing: 3px; color: #777; margin-top: 2px; text-transform: uppercase; }
+
+  #controls-hint {
+    font-size: 8px; letter-spacing: 2px; color: #444;
+    text-align: right; line-height: 1.8;
+  }
+
+  #legend {
+    position: absolute; bottom: 24px; left: 28px;
+    background: rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.1);
+    padding: 12px 16px;
+  }
+  #legend h3 { font-size: 8px; letter-spacing: 3px; color: #555; margin-bottom: 10px; text-transform: uppercase; }
+  .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .legend-label { font-size: 8px; letter-spacing: 2px; color: #777; text-transform: uppercase; }
+
+  #view-buttons {
+    position: absolute; bottom: 24px; right: 28px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .view-btn {
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12);
+    color: #999; font-family: 'Space Mono', monospace; font-size: 8px;
+    letter-spacing: 2px; padding: 8px 14px; cursor: pointer;
+    text-transform: uppercase; transition: all 0.2s; pointer-events: all;
+  }
+  .view-btn:hover, .view-btn.active {
+    background: rgba(180,180,180,0.12); border-color: rgba(200,200,200,0.5); color: #eee;
+  }
+  #silver-line {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, #c0c0c0, transparent);
+  }
+</style>
+</head>
+<body>
+<div id="canvas-container">
+  <canvas id="c"></canvas>
+
+  <div id="ui">
+    <div id="brand">
+      <h1>CLORE × BROZKEY</h1>
+      <p>Absolut Bazaar X Festival Gaya Raya 2026 — MITEC</p>
+    </div>
+    <div id="controls-hint">DRAG TO ROTATE<br>SCROLL TO ZOOM<br>RIGHT DRAG TO PAN</div>
+  </div>
+
+  <div id="legend">
+    <h3>Zone Legend</h3>
+    <div class="legend-item"><div class="legend-dot" style="background:#c0c0c0"></div><div class="legend-label">Barber Stations × 4</div></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#777"></div><div class="legend-label">Trolleys</div></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#fff"></div><div class="legend-label">Lounge / Sofa</div></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#333"></div><div class="legend-label">Product Display</div></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#555"></div><div class="legend-label">Waiting Bench</div></div>
+  </div>
+
+  <div id="view-buttons">
+    <button class="view-btn active" onclick="setView('perspective',event)">PERSPECTIVE</button>
+    <button class="view-btn" onclick="setView('top',event)">TOP VIEW</button>
+    <button class="view-btn" onclick="setView('front',event)">FRONT VIEW</button>
+  </div>
+
+  <div id="silver-line"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── RENDERER ───────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x080808);
+scene.fog = new THREE.Fog(0x080808, 22, 42);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ─── LIGHTS ─────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xfff8f0, 1.3);
+sun.position.set(4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { near: 0.1, far: 40, left: -14, right: 14, top: 12, bottom: -12 });
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbbbbcc, 0.2);
+fill.position.set(-6, 4, -4);
+scene.add(fill);
+
+// ─── HELPERS ────────────────────────────────────────────────────
+function mat(color, roughness, metalness) {
+  return new THREE.MeshStandardMaterial({ color, roughness: roughness||0.55, metalness: metalness||0.1 });
+}
+function box(w, h, d, color, x, y, z, rx, ry, rz, r, m) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, r||0.55, m||0.1));
+  mesh.position.set(x, y, z);
+  if (rx||ry||rz) mesh.rotation.set(rx||0, ry||0, rz||0);
+  mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh;
+}
+function cyl(rt, rb, h, segs, color, x, y, z, r, m) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, segs), mat(color, r||0.45, m||0.3));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh;
+}
+function sph(r2, color, x, y, z, r, m) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(r2, 16, 16), mat(color, r||0.7, m||0.05));
+  mesh.position.set(x, y, z); mesh.castShadow = true; scene.add(mesh); return mesh;
+}
+
+// ─── CHECKERED FLOOR — Black & White ────────────────────────────
+for (let ix = -6; ix < 6; ix++) {
+  for (let iz = -7; iz < 3; iz++) {
+    const col = ((ix + iz) % 2 === 0) ? 0xffffff : 0x0d0d0d;
+    const tile = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 0.04, 1),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.22, metalness: 0.04 })
+    );
+    tile.position.set(ix + 0.5, 0, iz + 0.5);
+    tile.receiveShadow = true; scene.add(tile);
+  }
+}
+
+// ─── WALLS ──────────────────────────────────────────────────────
+const wallH = 3.2;
+// Left wall
+box(0.15, wallH, 11, 0x0f0f0f, -6, wallH/2, -2, 0,0,0, 0.85, 0.02);
+// Right wall
+box(0.15, wallH, 6,  0x0f0f0f,  6, wallH/2, -4, 0,0,0, 0.85, 0.02);
+// Back wall (behind backdrop)
+box(12.2, wallH+0.3, 0.15, 0x050505, 0, (wallH+0.3)/2, -6.08, 0,0,0, 0.95, 0);
+// Ceiling
+box(12.2, 0.15, 11, 0x0c0c0c, 0, wallH+0.07, -2, 0,0,0, 0.9, 0);
+
+// ─── BACKDROP — 20ft × 8ft — CLore x Brozkey ────────────────────
+// 20ft:8ft = 2.5:1 aspect → use 12.0 × 3.2 (scaled to scene)
+const bdW = 12, bdH = 3.2;
+const bdCanvas = document.createElement('canvas');
+bdCanvas.width = 3000; bdCanvas.height = 1200;
+const bc = bdCanvas.getContext('2d');
+
+// ── Base black background
+bc.fillStyle = '#050505';
+bc.fillRect(0, 0, 3000, 1200);
+
+// ── Liquid chrome fluid blob — center
+function drawBlob(ctx, cx, cy, rx, ry, clr, alpha) {
+  const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(rx, ry));
+  g.addColorStop(0, rgba(${clr},${alpha}));
+  g.addColorStop(0.5, rgba(${clr},${alpha * 0.5}));
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, -0.25, 0, Math.PI*2); ctx.fill();
+}
+// Main dark chrome blobs
+drawBlob(bc, 1500, 620, 900, 480, '35,35,40', 1);
+drawBlob(bc, 1200, 500, 600, 350, '45,42,55', 0.85);
+drawBlob(bc, 1700, 700, 700, 380, '38,35,50', 0.8);
+drawBlob(bc, 1000, 650, 450, 280, '30,30,40', 0.7);
+// Iridescent sheen highlights
+drawBlob(bc, 1100, 400, 350, 180, '80,70,120', 0.45);
+drawBlob(bc, 1600, 350, 400, 160, '90,80,130', 0.4);
+drawBlob(bc, 900, 750, 300, 150, '60,70,110', 0.35);
+drawBlob(bc, 1800, 800, 350, 200, '70,60,100', 0.38);
+// Chrome streaks / highlights
+bc.save();
+bc.globalAlpha = 0.18;
+bc.strokeStyle = '#c0b8d8';
+bc.lineWidth = 8;
+bc.beginPath(); bc.moveTo(700, 200); bc.bezierCurveTo(1000, 400, 1400, 700, 1900, 1000); bc.stroke();
+bc.lineWidth = 5;
+bc.beginPath(); bc.moveTo(750, 180); bc.bezierCurveTo(1050, 380, 1420, 680, 1920, 980); bc.stroke();
+bc.globalAlpha = 0.1;
+bc.lineWidth = 4;
+bc.beginPath(); bc.moveTo(1200, 100); bc.bezierCurveTo(1350, 300, 1250, 600, 1400, 1100); bc.stroke();
+bc.restore();
+
+// ── Top tagline
+bc.fillStyle = 'rgba(210,210,210,0.88)';
+bc.font = '300 38px "Arial Narrow", Arial';
+bc.textAlign = 'center';
+bc.letterSpacing = '20px';
+bc.fillText('I T S   A L L   A B O U T   P E R S P E C T I V E .', 1500, 80);
+
+// ── CLore left side
+bc.save();
+// Outer circle
+bc.strokeStyle = 'rgba(255,255,255,0.92)';
+bc.lineWidth = 14;
+bc.beginPath(); bc.arc(600, 540, 220, 0, Math.PI*2); bc.stroke();
+// Inner ring
+bc.lineWidth = 9;
+bc.beginPath(); bc.arc(600, 540, 158, 0, Math.PI*2); bc.stroke();
+// Drip from top
+bc.lineWidth = 11;
+bc.beginPath();
+bc.moveTo(600, 320); bc.lineTo(600, 285);
+bc.moveTo(600, 285); bc.quadraticCurveTo(608, 260, 600, 242);
+bc.stroke();
+// CLore wordmark
+bc.fillStyle = '#ffffff';
+bc.font = 'bold 190px Georgia, serif';
+bc.shadowColor = 'rgba(0,0,0,0.8)';
+bc.shadowBlur = 20;
+bc.fillText('CLore', 680, 840);
+// ® mark
+bc.font = '56px Georgia, serif';
+bc.fillText('®', 928, 700);
+// Tagline
+bc.shadowBlur = 0;
+bc.fillStyle = 'rgba(200,200,200,0.72)';
+bc.font = '200 46px "Arial Narrow", Arial';
+bc.letterSpacing = '10px';
+bc.fillText('Reclaim Your Confidence', 680, 920);
+bc.restore();
+
+// ── Centre divider — liquid chrome stream
+bc.save();
+bc.globalAlpha = 0.12;
+bc.fillStyle = '#b0a8c8';
+bc.beginPath();
+bc.moveTo(1380, 0); bc.bezierCurveTo(1450, 300, 1360, 700, 1420, 1200);
+bc.lineTo(1520, 1200); bc.bezierCurveTo(1560, 700, 1640, 300, 1570, 0);
+bc.closePath(); bc.fill();
+bc.restore();
+
+// ── BROZ&KEY right side
+bc.save();
+bc.fillStyle = '#ffffff';
+bc.font = 'bold 168px "Times New Roman", serif';
+bc.textAlign = 'center';
+bc.shadowColor = 'rgba(0,0,0,0.9)';
+bc.shadowBlur = 15;
+// Draw BROZ&K + hourglass + Y
+bc.fillText('BROZ&K', 2120, 620);
+// Hourglass symbol
+const hx = 2302, hy = 530;
+bc.strokeStyle = 'rgba(220,215,235,0.95)';
+bc.lineWidth = 12;
+bc.shadowBlur = 0;
+bc.beginPath();
+bc.moveTo(hx-42, hy-85); bc.lineTo(hx+42, hy-85);
+bc.lineTo(hx, hy); bc.lineTo(hx+42, hy+85);
+bc.lineTo(hx-42, hy+85); bc.lineTo(hx, hy); bc.closePath(); bc.stroke();
+bc.beginPath(); bc.arc(hx, hy-96, 18, 0, Math.PI*2); bc.stroke();
+bc.beginPath(); bc.arc(hx, hy+96, 18, 0, Math.PI*2); bc.stroke();
+bc.fillStyle = '#ffffff';
+bc.shadowBlur = 15;
+bc.fillText('Y', 2420, 620);
+bc.shadowBlur = 0;
+// Tagline
+bc.fillStyle = 'rgba(190,190,190,0.68)';
+bc.font = '200 38px "Arial Narrow", Arial';
+bc.letterSpacing = '12px';
+bc.fillText('I T S   A L L   A B O U T   P E R S P E C T I V E .', 2250, 730);
+bc.restore();
+
+const bdTex = new THREE.CanvasTexture(bdCanvas);
+const bdMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(bdW, bdH),
+  new THREE.MeshStandardMaterial({ map: bdTex, roughness: 0.35, metalness: 0.05, emissive: 0x0d0d0d, emissiveIntensity: 0.2 })
+);
+bdMesh.position.set(0, bdH / 2, -5.96);
+bdMesh.receiveShadow = true;
+scene.add(bdMesh);
+
+// Subtle spotlight on backdrop
+const bdSpot = new THREE.SpotLight(0xffffff, 0.8, 12, Math.PI/4, 0.6);
+bdSpot.position.set(0, 5, -1);
+bdSpot.target.position.set(0, 1.6, -6);
+scene.add(bdSpot); scene.add(bdSpot.target);
+
+// ─── CEILING TRACK LIGHTS ────────────────────────────────────────
+const trackPos = [[-4,-2],[-4,-4],[-4,-5.5],[0,-2],[0,-4],[0,-5.5],[4,-2],[4,-4],[4,-5.5]];
+trackPos.forEach(([tx,tz]) => {
+  cyl(0.07, 0.07, 0.1, 8, 0x222222, tx, wallH - 0.05, tz, 0.3, 0.8);
+  const pt = new THREE.PointLight(0xfff5e0, 0.65, 5.5);
+  pt.position.set(tx, wallH - 0.18, tz);
+  scene.add(pt);
+  const cone = new THREE.Mesh(
+    new THREE.CylinderGeometry(0, 0.055, 0.14, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfff8e0, emissive: 0xfff8e0, emissiveIntensity: 1.0 })
+  );
+  cone.position.set(tx, wallH - 0.16, tz);
+  scene.add(cone);
+});
+
+// ─── BARBER STATION function ─────────────────────────────────────
+function barberStation(x, z) {
+  // ── Mirror frame (silver)
+  box(0.85, 1.25, 0.07, 0xb8b8b8, x, 1.72, z, 0,0,0, 0.15, 0.85);
+  const mirrorMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 1.14, 0.025),
+    new THREE.MeshStandardMaterial({ color: 0x8890a0, roughness: 0.04, metalness: 0.95 })
+  );
+  mirrorMesh.position.set(x, 1.72, z + 0.05);
+  scene.add(mirrorMesh);
+  // Mirror LED strip
+  const ledStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.78, 0.035, 0.035),
+    new THREE.MeshStandardMaterial({ color: 0xfff8e0, emissive: 0xfff8e0, emissiveIntensity: 1.1 })
+  );
+  ledStrip.position.set(x, 2.38, z + 0.01);
+  scene.add(ledStrip);
+  const ledLight = new THREE.PointLight(0xfff8e0, 0.45, 2.2);
+  ledLight.position.set(x, 2.3, z + 0.35);
+  scene.add(ledLight);
+
+  // ── Vanity counter
+  box(0.95, 0.07, 0.52, 0x1a1a1a, x, 0.9, z + 0.28, 0,0,0, 0.35, 0.15);
+  box(0.93, 0.88, 0.5, 0x111111, x, 0.46, z + 0.28, 0,0,0, 0.75, 0.05);
+
+  // ── Products on counter (white/silver bottles)
+  [-0.26,-0.1,0.08,0.24].forEach((ox, i) => {
+    const c = [0xeeeeee, 0xbbbbbb, 0xdddddd, 0xcccccc][i];
+    cyl(0.04, 0.035, 0.17, 8, c, x + ox, 1.0, z + 0.18, 0.2, 0.55);
+    cyl(0.025, 0.025, 0.04, 6, 0x333333, x + ox, 1.1, z + 0.18, 0.3, 0.6);
+  });
+
+  // ── Barber chair
+  const cx = x, cz = z + 1.02;
+  cyl(0.22, 0.25, 0.04, 12, 0x2a2a2a, cx, 0.02, cz, 0.3, 0.7);
+  cyl(0.06, 0.06, 0.54, 8, 0xb8b8b8, cx, 0.29, cz, 0.08, 0.92);
+  cyl(0.1, 0.1, 0.18, 8, 0x777777, cx, 0.55, cz, 0.15, 0.8);
+  box(0.65, 0.1, 0.65, 0x0d0d0d, cx, 0.67, cz, 0,0,0, 0.5, 0.08);
+  // Seat cushion
+  const sc = new THREE.Mesh(new THREE.BoxGeometry(0.60,0.08,0.60), mat(0x1a1a1a, 0.82));
+  sc.position.set(cx, 0.74, cz); scene.add(sc);
+  // Backrest
+  box(0.6, 0.7, 0.1, 0x0d0d0d, cx, 1.07, cz - 0.3, 0,0,0, 0.5, 0.08);
+  box(0.54, 0.62, 0.06, 0x181818, cx, 1.07, cz - 0.25, 0,0,0, 0.82, 0);
+  // Headrest
+  box(0.4, 0.24, 0.1, 0x0d0d0d, cx, 1.5, cz - 0.28, 0,0,0, 0.5, 0.08);
+  box(0.34, 0.18, 0.06, 0x181818, cx, 1.5, cz - 0.23, 0,0,0, 0.82, 0);
+  // Armrests (chrome)
+  box(0.065, 0.065, 0.54, 0x9a9a9a, cx - 0.33, 0.85, cz, 0,0,0, 0.08, 0.88);
+  box(0.065, 0.065, 0.54, 0x9a9a9a, cx + 0.33, 0.85, cz, 0,0,0, 0.08, 0.88);
+  // Footrest
+  box(0.46, 0.05, 0.18, 0x555555, cx, 0.26, cz + 0.34, 0,0,0, 0.2, 0.72);
+  // Chrome base ring
+  cyl(0.2, 0.2, 0.025, 22, 0xaaaaaa, cx, 0.05, cz, 0.08, 0.88);
+
+  // ── Trolley (right side of each station)
+  const tx = x + 0.62, tz = z + 0.55;
+  box(0.36, 0.72, 0.26, 0x191919, tx, 0.38, tz, 0,0,0, 0.4, 0.18);
+  // 2 drawers
+  box(0.33, 0.12, 0.02, 0x2e2e2e, tx, 0.57, tz - 0.13, 0,0,0, 0.5, 0.1);
+  box(0.33, 0.12, 0.02, 0x2e2e2e, tx, 0.40, tz - 0.13, 0,0,0, 0.5, 0.1);
+  // Chrome handles
+  const hMat = mat(0xbbbbbb, 0.08, 0.9);
+  const hGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.1, 6);
+  [[0.57],[0.40]].forEach(([hy]) => {
+    const hm = new THREE.Mesh(hGeo, hMat);
+    hm.position.set(tx, hy, tz - 0.145); hm.rotation.z = Math.PI/2; scene.add(hm);
+  });
+  // Top surface
+  box(0.36, 0.03, 0.26, 0x3a3a3a, tx, 0.76, tz, 0,0,0, 0.25, 0.25);
+  // Items on top
+  cyl(0.03, 0.025, 0.11, 8, 0xdddddd, tx - 0.08, 0.83, tz, 0.2, 0.55);
+  cyl(0.025, 0.02, 0.09, 8, 0xcccccc, tx + 0.07, 0.82, tz - 0.04, 0.2, 0.55);
+  // 4 wheels
+  [[tx-0.13,tz-0.1],[tx+0.13,tz-0.1],[tx-0.13,tz+0.1],[tx+0.13,tz+0.1]].forEach(([wx,wz]) => {
+    cyl(0.04, 0.04, 0.03, 8, 0x1a1a1a, wx, 0.04, wz, 0.5, 0.15);
+  });
+}
+
+// ── 4 Stations along left wall ─────────────────────────────────
+barberStation(-5.2, -5.2);
+barberStation(-5.2, -3.4);
+barberStation(-5.2, -1.6);
+barberStation(-5.2,  0.2);
+
+// ─── LOUNGE — Sofa + Chairs (centre) ───────────────────────────
+// 2-seater sofa
+box(1.7, 0.38, 0.7, 0x0d0d0d, 1.5, 0.19, -0.65, 0,0,0, 0.72, 0.05);
+box(1.7, 0.055, 0.71, 0x1c1c1c, 1.5, 0.385, -0.65, 0,0,0, 0.88, 0);
+box(1.7, 0.58, 0.1, 0x0d0d0d, 1.5, 0.61, -1.01, 0,0,0, 0.72, 0.05);
+box(0.1, 0.55, 0.7, 0x0d0d0d, 0.6, 0.47, -0.65, 0,0,0, 0.72, 0.05);
+box(0.1, 0.55, 0.7, 0x0d0d0d, 2.4, 0.47, -0.65, 0,0,0, 0.72, 0.05);
+[[0.68,-0.33],[2.32,-0.33],[0.68,-0.97],[2.32,-0.97]].forEach(([sx,sz]) => {
+  cyl(0.035, 0.035, 0.32, 6, 0xaaaaaa, sx, 0.16, sz, 0.08, 0.88);
+});
+
+// Round lounge chairs
+function loungeChair(x, z) {
+  cyl(0.3, 0.32, 0.04, 20, 0x1a1a1a, x, 0.02, z, 0.4, 0.08);
+  cyl(0.05, 0.05, 0.46, 8, 0x888888, x, 0.25, z, 0.1, 0.85);
+  cyl(0.36, 0.36, 0.09, 20, 0x0f0f0f, x, 0.52, z, 0.42, 0.08);
+  const cg = new THREE.SphereGeometry(0.32, 18, 9, 0, Math.PI*2, 0, Math.PI*0.5);
+  const cm = new THREE.Mesh(cg, mat(0x1c1c1c, 0.78)); cm.position.set(x, 0.56, z); scene.add(cm);
+  const bg = new THREE.TorusGeometry(0.26, 0.056, 8, 18, Math.PI * 1.1);
+  const bm = new THREE.Mesh(bg, mat(0x111111, 0.62, 0.22));
+  bm.position.set(x, 0.9, z); bm.rotation.set(0, Math.PI * 0.55, 0); scene.add(bm);
+}
+loungeChair(0.7, -1.9);
+loungeChair(2.3, -1.9);
+loungeChair(1.5, -3.1);
+
+// Coffee table
+cyl(0.44, 0.44, 0.045, 22, 0x242424, 1.5, 0.72, -2.1, 0.28, 0.18);
+cyl(0.055, 0.055, 0.66, 8, 0x777777, 1.5, 0.38, -2.1, 0.08, 0.88);
+cyl(0.34, 0.34, 0.035, 22, 0x333333, 1.5, 0.02, -2.1, 0.38, 0.08);
+
+// ─── PRODUCT DISPLAY RACK — Black ───────────────────────────────
+const rX = 5.5, rZ = -4.2;
+// Outer frame
+box(2.1, 2.7, 0.14, 0x060606, rX, 1.35, rZ, 0,0,0, 0.92, 0.04);
+box(2.04, 2.64, 0.04, 0x0e0e0e, rX, 1.35, rZ + 0.06, 0,0,0, 0.96, 0);
+// Side uprights
+box(0.07, 2.7, 0.44, 0x181818, rX - 1.02, 1.35, rZ, 0,0,0, 0.72, 0.12);
+box(0.07, 2.7, 0.44, 0x181818, rX + 1.02, 1.35, rZ, 0,0,0, 0.72, 0.12);
+// 4 shelves
+for (let s = 0; s < 4; s++) {
+  const sy = 0.28 + s * 0.58;
+  box(1.96, 0.04, 0.42, 0x222222, rX, sy, rZ, 0,0,0, 0.38, 0.18);
+  // White LED strip under shelf
+  const ls = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.02, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.55 }));
+  ls.position.set(rX, sy + 0.03, rZ - 0.18);
+  scene.add(ls);
+  // Products — white/silver/black
+  for (let p = 0; p < 4; p++) {
+    const pc = [0xeeeeee, 0xbbbbbb, 0x0d0d0d, 0x888888][p % 4];
+    cyl(0.072, 0.062, 0.19, 8, pc, rX - 0.7 + p * 0.46, sy + 0.135, rZ, 0.18, 0.5);
+    cyl(0.038, 0.038, 0.04, 6, 0x2a2a2a, rX - 0.7 + p * 0.46, sy + 0.245, rZ, 0.28, 0.6);
+  }
+}
+// Brand sign on top
+box(2.04, 0.42, 0.09, 0x0d0d0d, rX, 2.77, rZ + 0.025, 0,0,0, 0.55, 0.12);
+// Slim chrome trim on rack top
+box(2.06, 0.03, 0.16, 0xaaaaaa, rX, 2.99, rZ, 0,0,0, 0.12, 0.82);
+
+// ─── WAITING BENCH (right front) ────────────────────────────────
+box(1.45, 0.36, 0.52, 0x0c0c0c, 5.0, 0.18, -0.65, 0,0,0, 0.65, 0.04);
+box(1.45, 0.05, 0.52, 0x1a1a1a, 5.0, 0.365, -0.65, 0,0,0, 0.85, 0);
+box(1.45, 0.48, 0.08, 0x0c0c0c, 5.0, 0.6, -0.91, 0,0,0, 0.7, 0.04);
+[[4.42,-0.4],[5.58,-0.4],[4.42,-0.9],[5.58,-0.9]].forEach(([bx,bz]) => {
+  cyl(0.033, 0.033, 0.32, 6, 0xaaaaaa, bx, 0.16, bz, 0.08, 0.88);
+});
+
+// ─── FLOOR RUG — lounge zone ─────────────────────────────────────
+const rugOuter = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.026, 3.7),
+  mat(0x888888, 0.82));
+rugOuter.position.set(1.5, 0.026, -1.85); scene.add(rugOuter);
+const rugInner = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.027, 3.62),
+  mat(0x131313, 0.92));
+rugInner.position.set(1.5, 0.027, -1.85); scene.add(rugInner);
+
+// ─── ORBIT CONTROLS ─────────────────────────────────────────────
+let isDown = false, isRight = false, startX, startY;
+let rotX = 0.40, rotY = 0.52, zoom = 14, panX = 0, panY = 0;
+
+function updateCamera() {
+  const r = zoom;
+  camera.position.set(
+    Math.sin(rotY) * Math.cos(rotX) * r + panX,
+    Math.sin(rotX) * r + panY,
+    Math.cos(rotY) * Math.cos(rotX) * r
+  );
+  camera.lookAt(panX, panY, 0);
+}
+updateCamera();
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button===0) isDown=true; if (e.button===2) isRight=true;
+  startX=e.clientX; startY=e.clientY;
+});
+window.addEventListener('mouseup', () => { isDown=isRight=false; });
+window.addEventListener('mousemove', e => {
+  if (isDown) {
+    rotY += (e.clientX-startX)*0.007; rotX -= (e.clientY-startY)*0.005;
+    rotX = Math.max(0.06, Math.min(1.45, rotX));
+    startX=e.clientX; startY=e.clientY; updateCamera();
+  }
+  if (isRight) {
+    panX -= (e.clientX-startX)*0.017; panY += (e.clientY-startY)*0.017;
+    startX=e.clientX; startY=e.clientY; updateCamera();
+  }
+});
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  zoom = Math.max(4, Math.min(24, zoom + e.deltaY*0.02)); updateCamera();
+}, { passive:true });
+let lastTouch;
+canvas.addEventListener('touchstart', e=>{ lastTouch=e.touches[0]; }, {passive:true});
+canvas.addEventListener('touchmove', e=>{
+  e.preventDefault();
+  const t=e.touches[0];
+  rotY+=(t.clientX-lastTouch.clientX)*0.007; rotX-=(t.clientY-lastTouch.clientY)*0.005;
+  rotX=Math.max(0.06,Math.min(1.45,rotX));
+  lastTouch=t; updateCamera();
+},{passive:false});
+
+// ─── VIEW PRESETS ───────────────────────────────────────────────
+function setView(v, e) {
+  document.querySelectorAll('.view-btn').forEach(b=>b.classList.remove('active'));
+  if(e&&e.target) e.target.classList.add('active');
+  if(v==='perspective'){ rotX=0.40; rotY=0.52; zoom=14; panX=0; panY=0; }
+  else if(v==='top')   { rotX=1.32; rotY=0.28; zoom=16; panX=0; panY=0; }
+  else if(v==='front') { rotX=0.10; rotY=0;    zoom=14; panX=0; panY=0; }
+  updateCamera();
+}
+
+// ─── RENDER LOOP ────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
