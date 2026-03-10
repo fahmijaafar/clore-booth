@@ -184,8 +184,8 @@ bc.fillRect(0, 0, 3000, 1200);
 // ── Liquid chrome fluid blob — center
 function drawBlob(ctx, cx, cy, rx, ry, clr, alpha) {
   const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(rx, ry));
-  g.addColorStop(0, rgba(${clr},${alpha}));
-  g.addColorStop(0.5, rgba(${clr},${alpha * 0.5}));
+  g.addColorStop(0, `rgba(${clr},${alpha})`);
+  g.addColorStop(0.5, `rgba(${clr},${alpha * 0.5})`);
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, -0.25, 0, Math.PI*2); ctx.fill();
